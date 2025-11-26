@@ -53,7 +53,7 @@ struct Parser {
     string expect(string expected_type){
         if(!is(expected_type) ){
             //cerr << "Expected " << expected_type << " but saw "; 
-            cerr << "oh no, wanted  " << expected_type << " but we got " << it->type << "\n";
+            cerr << "oh no, wanted  " << expected_type << " but we got " << it->type << " " << it->value << "\n";
             exit(EXIT_FAILURE);
         }
         string value = it->value;
@@ -115,6 +115,42 @@ struct Parser {
                     return l;
                 }
             }
+        }
+        if(is("{"))
+        {
+            Block b;
+            b = parse_block();
+            return b;
+        }
+        if(is("{"))
+        {
+            Block b;
+            b = parse_block();
+            return b;
+        }
+        if(was("loop"))
+        {
+            Block b;
+            b = parse_block();
+            return b;
+        }
+        if(was("if"))
+        {
+            //expect("(");
+            Expr e;
+            e = parse_expression();
+            //expect(")");
+            return e;
+        }
+        // if(is("break"))
+        // {
+            
+        //     return Break{};
+        // }
+        if(is("Continue"))
+        {
+            Continue cont{};
+            return cont;
         }
         Expr lhs = parse_expression();
         if(!was("=")){
@@ -222,8 +258,9 @@ struct Parser {
 
         }
 
-
+        
         cerr << "Parse Expression Failed D:\n";
+        it->dump();
         cerr << "\n";
         exit(EXIT_FAILURE);
     }
@@ -240,7 +277,7 @@ struct Codegen{
     }   
     private:
         stringstream decl, inst; 
-        unsigned long mangle_counter, stack_counter; 
+        unsigned long mangle_counter, stack_counter, if_stmt_counter = 0; 
 
         string mangle(const string& name){
             return name + to_string(mangle_counter);
@@ -351,6 +388,12 @@ struct Codegen{
         }
         --symbols;
     }
+//     void gen_block(std::optional<Block>& b) {
+//     if (b) {
+//         gen_block(*b); // delegate to the reference version
+//     }
+// }
+
 
    
 
@@ -358,7 +401,50 @@ struct Codegen{
         if(auto *expr = get_if<Expr>(&s)){
             gen_expression(*expr);
             inst <<"drop\n";
-        }  
+        } 
+        else if(auto *blk = get_if<Block>(&s)) {gen_block(*blk);}
+        else if(auto *loops = get_if<Loop>(&s)) {
+            unsigned save_if = if_stmt_counter;
+            if_stmt_counter = 0;
+            inst << "(block\n";
+            inst << "(loop\n";
+            gen_block(loops->body);
+            inst << "br " << 0 << "\n";
+            inst << ")\n";
+            inst << ")\n";  
+            if_stmt_counter = save_if;
+        }
+        else if(auto *brk = get_if<Break>(&s)) {
+            inst << "br " << 1 + if_stmt_counter << "\n"; 
+        }
+        else if(auto *cont = get_if<Continue>(&s)) {
+            inst << "br " << 0 << "\n"; 
+        }
+        else if(auto *if_stmt = get_if<If>(&s)) {
+            gen_expression(if_stmt->cond);
+            ++if_stmt_counter;
+            inst << "(if\n";
+            inst << "(then\n";
+            gen_block(if_stmt->if_body);
+            inst << ")\n";
+            if(if_stmt->else_body)
+            {
+                //Block does_else_exist = if_stmt->else_body;
+                inst << "(else\n";
+                gen_block(*if_stmt->else_body);
+                inst << ")\n";
+            }
+            inst << ")\n";
+            --if_stmt_counter;
+
+        }
+
+        // | 'loop' block
+        // | 'break'
+        // | 'continue'
+        // | 'if' expr block ('else' block)?
+    
+
         else if(auto *let = get_if<Let>(&s)){
             for(auto& declaration : let->declarations){
                 symbol_push(declaration); 
@@ -556,53 +642,94 @@ struct Codegen{
 
 
 
-void expression_run(){
+void control_run(){
     const char *source = R"(
-        main () {
-            print(1 + 1 - 2)  // 0
-            print(9 - 4 * 2)  // 1
-            print(~0 + 3)  // 2
-            print(428472393 & 1 + 2)  // 3
-            print(-7 + 11)  // 4
-            print(+7 - 2)  // 5
-            print(!0 + 5)  // 6
-            print(5 << 4 - 5 * 16 + 7) // 7
-            print(+-++-++++---++---+++---+++-43-35) // 8
-            print(~~5 + 4)  // 9
-            print(5 * (3 + 4) - 25)  // 10
-            print(11)  // 11
-            print(0000000 + 12)  // 12
-            print(0005 - 5 + 13)  // 13
-            print(12345678 - 12345678 + 14)  // 14
-            print(100 << 10 >> 10 - 100 + 15)  // 15
-            print((12 + 3) % 4 - 3 + 16)  // 16
-            print(7 / 2 - 3 + 17)  // 17
-            print((6 != 8 > 5) + 18)   // 18
-            print((1 < 2 <= 3 > 4 >= 5 != 7 == 1) - 1 + 19)   // 19
-            print(1 + 2 +3 + 4 * 5 * 6 *7 *8 * 9 ^ 1 ^ 1 ^2 ^ 3 ^ 4 - 60483 + 20)   // 20
-            print((-5 + (((((((((((((((((((30))))))))))) + 5)))))))) - 30) + 21)   // 21
-            print((0 | 1) - 1 + 22)   // 22
-            print(~(1 & 0) + 1 + 23)  // 23
-            print(~(1 & 1) + 2 + 24)  // 24
-            print(~(1 | 0) + 2 + 25)  // 25
-            print(~(0 | 0) + 1 + 26)  // 26
-            print((1 & 0 | 1 | 1 | 1 | 534543424 & 1) - 1 + 27)  // 27
-            print((1 + 2 * 3) - 7 + 28)  // 28
-            print((2 * 3 + 4) - 10 + 29)  // 29
-            print((1 << 2 + 1) - 5 + 30)  // 30
-            print((5 - 3 - 1) - 1 + 31)  // 31
-            print((8 / 4 / 2) - 1 + 32)  // 32
-            print((-2 * 3) + 6 + 33)  // 33
-            print((!0 + 1) - 2 + 34)  // 34
-            print((~1 & 3) - 2 + 35)  // 35
-            print((1 - 2 - 3) + 4 + 36)  // 36
-            print(37 + (16 / 4 / 2) - 2)  // 37
-            print((1 << 2 << 1) - 8 + 38)  // 38
-            print((1 == 2 == 0) - 1 + 39)  // 39
-            print((10 < 2) + 40)  // 40
-            print((1 < 3) - 1 + 41)  // 41
-            print(((1 < 2) < 3) - 1 + 42)  // 42
+        main() {
+    {
+        let x
+        
+        x = 5 + 7 - 12
+        print(x)
+
+
+        x = 2 * 4 + 3 - 10
+        print(x)
     }
+
+
+   let z
+   z = 0
+   loop {
+       if z > 5 { break }
+
+
+       let y[1], x
+       y[0] = 10
+       x = 2
+
+
+       loop {
+           if !y[0] { break }
+
+
+           print(x + z)
+
+
+           x = x + 1
+           y[0] = y[0] - 2
+
+
+           continue
+
+
+           y[0] = 100
+       }
+
+
+       if y[0] == 100 { break }
+
+
+       z = z + 5
+   }
+
+
+   {
+       if !(32 + 3) {
+           putch(68)
+           putch(69)
+           putch(65)
+           putch(68)
+           putch(66)
+           putch(69)
+           putch(69)
+           putch(70)
+           putch(10)
+       }
+       else {
+           z = 12
+
+
+           if 1 {
+               if 0 {
+                   putch(65)
+                   putch(10)                   
+               }
+               else {
+                   {
+                       let z
+                       z = 1337
+                   }
+                   { print(z) }
+               }
+           }
+           else {
+               putch(66)
+               putch(10)
+           }
+       }
+   }
+}
+
     )"; 
 
     Lexer lexer{source};
@@ -680,7 +807,8 @@ int main(void) {
 
     //expression_run();
 
-    Variable_Run();
+    //Variable_Run();
+    control_run();
 
     return 0;
 }

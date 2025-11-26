@@ -1,4 +1,3 @@
-set -e
 clear
 clang++ \
     -O3 -std=c++20 -ferror-limit=2 \

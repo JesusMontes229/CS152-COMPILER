@@ -109,7 +109,8 @@ struct Continue {
 
 struct If { 
     Expr cond;
-    Block if_body, else_body; 
+    Block if_body;
+    optional<Block> else_body; 
 };
 
 
