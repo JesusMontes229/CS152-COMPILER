@@ -122,35 +122,31 @@ struct Parser {
             b = parse_block();
             return b;
         }
-        if(is("{"))
-        {
-            Block b;
-            b = parse_block();
-            return b;
-        }
         if(was("loop"))
         {
-            Block b;
-            b = parse_block();
-            return b;
+            Loop l;
+            l.body = parse_block();
+            return l;
         }
-        if(was("if"))
+        if(was("break"))
         {
-            //expect("(");
-            Expr e;
-            e = parse_expression();
-            //expect(")");
-            return e;
-        }
-        // if(is("break"))
-        // {
             
-        //     return Break{};
-        // }
-        if(is("Continue"))
+            return Break{};
+        }
+        if(was("continue"))
         {
-            Continue cont{};
-            return cont;
+            return Continue{};
+        }
+        if(was("if")){
+            If If_Call;
+            If_Call.cond = parse_expression();
+            If_Call.if_body = parse_block();
+
+            if(was("else")){
+                If_Call.else_body = parse_block();
+            }
+
+            return If_Call;
         }
         Expr lhs = parse_expression();
         if(!was("=")){
@@ -326,6 +322,7 @@ struct Codegen{
             if(dec.array_size){ 
                 stack_counter += stoul(*dec.array_size); 
             }
+            mangle_counter++;
         }
 
 
