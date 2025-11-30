@@ -16,7 +16,7 @@ struct VariableDeclarations {
 
 struct Parameter {
     string name;    
-    bool is_array(); 
+    bool is_array = false; 
 };  
 
 

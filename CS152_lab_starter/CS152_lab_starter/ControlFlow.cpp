@@ -53,7 +53,7 @@ struct Parser {
     string expect(string expected_type){
         if(!is(expected_type) ){
             //cerr << "Expected " << expected_type << " but saw "; 
-            cerr << "oh no, wanted  " << expected_type << " but we got " << it->type << "\n";
+            cerr << "oh no, wanted  " << expected_type << " but we got " << it->type << " " << it->value << "\n";
             exit(EXIT_FAILURE);
         }
         string value = it->value;
@@ -74,13 +74,27 @@ struct Parser {
 
         f.name = expect("id");
         expect("(");
+        while(!is(")")){
+                f.parameters.push_back(parse_parameter());
+                if(!is(",")){
+                    break;
+                }
+                expect(",");
+                }
         expect(")");
 
         f.body = parse_block(); 
 
         return f;
     }
-
+    Parameter parse_parameter()
+    {
+        Parameter p;
+        p.name = expect("id");
+        p.is_array = is("[");
+        if(was("[")){expect("]");}
+        return p;
+    }
     Block parse_block(){
         Block b;
 
@@ -130,6 +144,10 @@ struct Parser {
 
         if(was("continue")){
             return Continue{}; 
+        }
+        if(was("return"))
+        {
+            return Return{parse_expression()};
         }
 
         if(was("if")){
@@ -337,7 +355,7 @@ struct Codegen{
         wasm << " (import \"env\" \"print\" (func $print (param i32) (result i32)))\n";
         wasm << " (import \"env\" \"putch\" (func $putch (param i32) (result i32)))\n";
         
-        wasm << "(memory 1 65536)\n"; 
+        wasm << "(memory 32 65536)\n"; 
         wasm << "(global $stack_ptr (mut i32) (i32.const 0))\n";
 
         for(auto& f : program.functions){
@@ -354,12 +372,28 @@ struct Codegen{
         inst = {}; 
         mangle_counter = stack_counter = 0; 
 
-        wasm << "(func $" << f.name << " (result i32)\n";
-        gen_block(f.body); 
+        wasm << "(func $" << f.name << "\n";
+        ++symbols;
+        for(auto& p: f.parameters)
+        {
+            VariableDeclarations dec;
+            dec.name = p.name;
+            if(p.is_array)
+            {
+                dec.array_size = "0";
+            }
+            symbol_push(dec);
+            Symbol& s = symbols[dec.name];
+            wasm << "(param $" << s.mangled_name << " i32)\n";
+        }
 
+        wasm << "(result i32)\n";
+        gen_block(f.body, false); 
+        --symbols;
 
         wasm << decl.str(); 
 
+    
         wasm << ";; function prologue\n";
         wasm << "global.get $stack_ptr\n";
         wasm << "i32.const " << 4 * stack_counter << "\n"; 
@@ -367,7 +401,9 @@ struct Codegen{
         wasm << "global.set $stack_ptr\n"; 
         wasm << ";; ~function prologue\n";
 
+        wasm << "(block $exit (result i32)\n";
         wasm << inst.str(); 
+        wasm << ")\n";
 
         wasm << ";; function epilogue\n";
         wasm << "global.get $stack_ptr\n"; 
@@ -378,16 +414,16 @@ struct Codegen{
 
 
 
-        wasm << "i32.const 0\n";
+        //wasm << "i32.const 0\n";
         wasm << "         )\n";
     }
 
-    void gen_block(Block& b){
-        ++symbols; 
+    void gen_block(Block& b, bool new_scope = true){
+        if(new_scope) {++symbols;} 
         for(auto& s : b.body){
             gen_statement(s);
         }
-        --symbols;
+        if(new_scope){--symbols;}
     }
 
    
@@ -400,6 +436,12 @@ struct Codegen{
 
         else if(auto *Blk = get_if<Block>(&s)){
             gen_block(*Blk);
+            //inst << "br $exit\n";
+        }
+        else if(auto *ret = get_if<Return>(&s)){
+
+            gen_expression(ret->return_value);
+            inst << "br $exit\n";
         }
 
         else if(auto *loop = get_if<Loop>(&s)){
@@ -850,6 +892,69 @@ void Variable_Run(){
 
 
 }
+void Func_Run(){
+    const char *source = R"(
+        add(a, b) {
+        let temp[4]
+        temp[0] = 255
+        temp[3] = 255
+        if 0 == a { return b }
+        temp[0] = add(0, a)
+        temp[3] = add(0, b)
+        return temp[0] + (7 + temp[3]) - 7
+        }
+        fib(a, b[]) {
+        let res
+
+
+        res = b[0]
+
+
+        b[0] =  add(a, b[0])
+
+
+        return res
+        }
+        main() {
+        let first
+        let second[1]
+
+
+
+
+        first = 1
+        second[0] = 1
+
+
+            loop {
+                if second[0] > 10000 {
+                    print((second[0] * first) % 256)
+                    // ^ should print 154
+                    return 0
+                }
+
+
+                first = fib(first, second)
+            }
+
+
+
+
+        return 1
+        }
+
+    )"; 
+    Lexer lexer{source};
+    auto tokens = lexer();
+    Parser parser{tokens.data()};
+    Codegen gen{parser.program};
+
+    cout << WEB_PAGE_PREAMBLE;
+    cout << gen.wasm.str() << "\n";
+    cout << WEB_PAGE_POSTAMBLE;
+
+
+}
 
 
 int main(void) {
@@ -860,7 +965,7 @@ int main(void) {
 
     //Variable_Run();
 
-    Control_Flow();
+    Func_Run();
 
     return 0;
 }
