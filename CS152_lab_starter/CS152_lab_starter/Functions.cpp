@@ -74,6 +74,20 @@ struct Parser {
 
         f.name = expect("id");
         expect("(");
+
+        while(!is(")")){
+            Parameter p;
+            p.name = expect("id");
+            if(was("[")){
+                p.is_array = true;
+                expect("]");
+            }
+            f.parameters.push_back(std::move(p));
+
+            if(!was(",")){
+                break;
+            }
+        }
         expect(")");
 
         f.body = parse_block(); 
@@ -115,6 +129,12 @@ struct Parser {
                     return l;
                 }
             }
+        }
+
+        if(was("return")){
+            Return ret;
+            ret.return_value = parse_expression();
+           return ret;
         }
 
 
@@ -354,8 +374,24 @@ struct Codegen{
         inst = {}; 
         mangle_counter = stack_counter = 0; 
 
-        wasm << "(func $" << f.name << " (result i32)\n";
-        gen_block(f.body); 
+        wasm << "(func $" << f.name << "\n";
+
+        ++symbols;
+
+        for(auto& p : f.parameters){
+            VariableDeclarations dec;
+            dec.name = p.name;
+            dec.array_size = "0";
+            symbol_push(dec);
+            Symbol& s = symbols[dec.name];
+            wasm << "(param $" << s.mangled_name << " i32)\n";
+        }
+
+        wasm << "(result i32)\n";
+
+        gen_block(f.body,false); 
+
+        --symbols;
 
 
         wasm << decl.str(); 
@@ -367,7 +403,9 @@ struct Codegen{
         wasm << "global.set $stack_ptr\n"; 
         wasm << ";; ~function prologue\n";
 
+        wasm << "(block $exit (result i32)\n";
         wasm << inst.str(); 
+        wasm << ")\n";
 
         wasm << ";; function epilogue\n";
         wasm << "global.get $stack_ptr\n"; 
@@ -378,16 +416,21 @@ struct Codegen{
 
 
 
-        wasm << "i32.const 0\n";
         wasm << "         )\n";
     }
 
-    void gen_block(Block& b){
-        ++symbols; 
+    void gen_block(Block& b, bool new_Scope = true){
+        if(new_Scope == true){
+            ++symbols; 
+        }
+
         for(auto& s : b.body){
             gen_statement(s);
         }
-        --symbols;
+
+        if(new_Scope == true){
+            --symbols;
+        }
     }
 
    
@@ -397,6 +440,14 @@ struct Codegen{
             gen_expression(*expr);
             inst <<"drop\n";
         }  
+
+
+        else if(auto *Ret = get_if<Return>(&s)){
+            gen_expression(Ret->return_value);
+            inst << "br $exit\n";
+        }
+
+
 
         else if(auto *Blk = get_if<Block>(&s)){
             gen_block(*Blk);
@@ -640,6 +691,72 @@ struct Codegen{
 // }
 
 
+void Function_Run(){
+    const char *source = R"(
+            add(a, b) {
+        let temp[4]
+        temp[0] = 255
+        temp[3] = 255
+        if 0 == a { return b }
+        temp[0] = add(0, a)
+        temp[3] = add(0, b)
+        return temp[0] + (7 + temp[3]) - 7
+        }
+        fib(a, b[]) {
+        let res
+
+
+        res = b[0]
+
+
+        b[0] =  add(a, b[0])
+
+
+        return res
+        }
+        main() {
+        let first
+        let second[1]
+
+
+
+
+        first = 1
+        second[0] = 1
+
+
+            loop {
+                if second[0] > 10000 {
+                    print((second[0] * first) % 256)
+                    // ^ should print 154
+                    return 0
+                }
+
+
+                first = fib(first, second)
+            }
+
+
+
+
+        return 1
+        }
+    )";
+
+    Lexer lexer{source};
+    auto tokens = lexer();
+    Parser parser{tokens.data()};
+    Codegen gen{parser.program};
+
+    cout << WEB_PAGE_PREAMBLE;
+    cout << gen.wasm.str() << "\n";
+    cout << WEB_PAGE_POSTAMBLE;
+
+}
+
+
+
+
 void Control_Flow(){
 const char *source = R"(
     main() {
@@ -860,7 +977,9 @@ int main(void) {
 
     //Variable_Run();
 
-    Control_Flow();
+    //Control_Flow();
+
+    Function_Run();
 
     return 0;
 }
